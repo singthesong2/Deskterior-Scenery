@@ -1,8 +1,13 @@
 import { useState, useRef } from "react";
 import { checkId } from "../api/authApi";
 import { IconEye, IconEyeClosed, IconCircleCheck } from "@tabler/icons-react";
-import { showSuccessToast, showFailToast } from "./common/ShowToast";
-import { loginSchema, signupSchema } from "../schema/AuthSchema";
+import { showSuccessToast } from "./common/ShowToast";
+import useRequestLock from "../hook/useRequestLock";
+import {
+  loginSchema,
+  signupSchema,
+  NEW_PASSWORD_PLACEHOLDER,
+} from "../schema/AuthSchema";
 import useToggle from "../hook/useToggle";
 import { useNavigate } from "react-router";
 import {
@@ -49,6 +54,11 @@ function AuthForm({ mode, onSubmit }) {
   const [idShakingButton, setIdShakingButton] = useState(false);
   const navigate = useNavigate();
 
+  const { pendingAction, startRequest } = useRequestLock();
+  const isSubmitting = pendingAction === "submit";
+  const isCheckingId = pendingAction === "checkId";
+  const isBusy = pendingAction !== null;
+
   const firstNameRef = useRef(null);
   const lastNameRef = useRef(null);
   const idRef = useRef(null);
@@ -58,7 +68,7 @@ function AuthForm({ mode, onSubmit }) {
   const addressRef = useRef(null);
   const termsRef = useRef(null);
   const privacyRef = useRef(null);
-  const currentIdRef = useRef("");
+  const idRevisionRef = useRef(0);
 
   const { terms, privacy, marketing } = formData;
   const isAllChecked = terms && privacy && marketing;
@@ -66,24 +76,25 @@ function AuthForm({ mode, onSubmit }) {
   const submitForm = async (e) => {
     e.preventDefault();
 
+    if (isBusy) return;
     const data = { ...formData };
 
-    if (!dataCheckForm(data)) {
-      return;
-    }
+    if (!dataCheckForm(data)) return;
 
     if (mode === "signup") {
       data.firstName = data.firstName.trim();
       data.lastName = data.lastName.trim();
-
-      if (data.contact) {
-        data.contact = formatPhoneNumber(data.contact);
-      }
+      if (data.contact) data.contact = formatPhoneNumber(data.contact);
       delete data.passwordConfirm;
     }
 
+    const request = startRequest("submit");
+    if (!request) return;
+
     try {
-      await onSubmit(data);
+      setMessage("");
+      const result = await onSubmit(data);
+      if (!request.isCurrent() || result === false) return;
 
       resetUser();
 
@@ -95,19 +106,23 @@ function AuthForm({ mode, onSubmit }) {
         navigate("/login");
       }
     } catch (error) {
-      setMessage(error.message);
+      if (!request.isCurrent()) return;
+      setMessage(error.message || "요청 처리에 실패했습니다.");
       setShakingButton(true);
+    } finally {
+      request.finish();
     }
   };
 
   const handleChange = (e) => {
+    if (isSubmitting) return;
+
     const { name, value, type, checked } = e.target;
 
     setFormData((data) => ({
       ...data,
       [name]: type === "checkbox" ? checked : value,
     }));
-
     setFieldErrors((errors) => ({
       ...errors,
       [name]: "",
@@ -119,41 +134,36 @@ function AuthForm({ mode, onSubmit }) {
     setShakingButton(false);
 
     if (name === "id") {
-      currentIdRef.current = value;
+      idRevisionRef.current += 1;
       setIdCheck("");
       setSuccessMessage("");
+      setMessage("");
     }
   };
 
   const dataCheckForm = (data) => {
     const zodCheck = mode === "signup" ? signupSchema : loginSchema;
-
     const result = zodCheck.safeParse(data);
-
     const errors = {};
 
     if (!result.success) {
       result.error.issues.forEach((issue) => {
         const field = issue.path[0];
 
-        if (!errors[field]) {
-          errors[field] = issue.message;
-        }
+        if (!errors[field]) errors[field] = issue.message;
       });
     }
 
     if (mode === "signup") {
-      if (!errors.id && idCheck !== data.id) {
+      if (!errors.id && idCheck !== data.id)
         errors.id = "아이디 중복 확인을 해주세요.";
-      }
 
-      if (data.password !== data.passwordConfirm) {
+      if (!errors.passwordConfirm && data.password !== data.passwordConfirm) {
         errors.passwordConfirm = "비밀번호가 일치하지 않습니다.";
       }
 
-      if (!data.terms || !data.privacy) {
+      if (!data.terms || !data.privacy)
         errors.agreement = "필수 약관에 동의해 주세요.";
-      }
     }
 
     if (Object.keys(errors).length > 0) {
@@ -179,41 +189,51 @@ function AuthForm({ mode, onSubmit }) {
       }
       return false;
     }
-
     return true;
   };
 
   const handleIdCheck = async () => {
-    const id = formData.id;
+    if (mode !== "signup" || isBusy) return;
 
-    if (!id) {
+    const id = formData.id;
+    const validation = signupSchema.shape.id.safeParse(id);
+
+    if (!validation.success) {
+      setIdCheck("");
+      setSuccessMessage("");
       setFieldErrors((errors) => ({
         ...errors,
-        id: "아이디를 입력해주세요.",
+        id: validation.error.issues[0].message,
       }));
-
       idRef.current?.focus();
       setIdShakingButton(true);
-
       return;
     }
 
+    const request = startRequest("checkId");
+    if (!request) return;
+    const revision = idRevisionRef.current;
+    const isCurrent = () =>
+      request.isCurrent() && revision === idRevisionRef.current;
+
     try {
+      setIdCheck("");
+      setSuccessMessage("");
+      setMessage("");
+      setFieldErrors((errors) => ({
+        ...errors,
+        id: "",
+      }));
+
       const result = await checkId(id);
 
-      if (currentIdRef.current !== id) {
-        setMessage("서버 응답이 오기 전 확인할 아이디와 다릅니다.");
-        return;
-      }
+      if (!isCurrent()) return;
+      if (!result?.success) {
+        setMessage(result?.message || "아이디 중복 확인에 실패했습니다.");
 
-      if (!result.success) {
-        setIdCheck("");
-        setSuccessMessage("");
-        setMessage(result.message || "아이디 중복 확인에 실패했습니다.");
         setIdShakingButton(true);
         return;
       }
-
       setIdCheck(id);
       setFieldErrors((errors) => ({
         ...errors,
@@ -221,14 +241,14 @@ function AuthForm({ mode, onSubmit }) {
       }));
       setSuccessMessage("사용 가능한 ID입니다!");
     } catch (error) {
-      if (currentIdRef.current !== id) {
-        return;
-      }
+      if (!isCurrent()) return;
 
       setIdCheck("");
       setSuccessMessage("");
       setMessage(error.message || "아이디 중복 확인에 실패했습니다.");
       setIdShakingButton(true);
+    } finally {
+      request.finish();
     }
   };
 
@@ -240,20 +260,16 @@ function AuthForm({ mode, onSubmit }) {
     return `${numbers.slice(0, 3)}-${numbers.slice(3, 7)}-${numbers.slice(7)}`;
   };
 
-  const showError = (errorMessage, ref) => {
-    setMessage(errorMessage);
-    setShakingButton(true);
-    ref?.current?.focus();
-  };
-
   const resetUser = () => {
     setFormData({ ...inputForm });
-    currentIdRef.current = "";
+    idRevisionRef.current += 1;
     setIdCheck("");
     clearMessage();
   };
 
   const handleAllCheck = (e) => {
+    if (isSubmitting) return;
+
     const checked = e.target.checked;
 
     setFormData((data) => ({
@@ -287,6 +303,7 @@ function AuthForm({ mode, onSubmit }) {
                 placeholder="길동"
                 value={formData.firstName}
                 onChange={handleChange}
+                disabled={isSubmitting}
                 autoFocus
               />
               <ErrorMessage $visible={!!fieldErrors.firstName} $firstName>
@@ -310,6 +327,7 @@ function AuthForm({ mode, onSubmit }) {
                 placeholder="홍"
                 value={formData.lastName}
                 onChange={handleChange}
+                disabled={isSubmitting}
               />
               <ErrorMessage $visible={!!fieldErrors.lastName}>
                 {fieldErrors.lastName && (
@@ -331,13 +349,13 @@ function AuthForm({ mode, onSubmit }) {
               ref={idRef}
               name="id"
               type="text"
+              autoComplete="username"
               placeholder={
-                mode === "signup"
-                  ? "ID (특수문자와 한글을 제외한 4자 이상)"
-                  : ""
+                mode === "signup" ? "특수문자와 한글을 제외한 4자 이상" : ""
               }
               value={formData.id}
               onChange={handleChange}
+              disabled={isSubmitting}
               autoFocus={mode === "login"}
             />
 
@@ -345,10 +363,12 @@ function AuthForm({ mode, onSubmit }) {
               <IdCheckButton
                 className={idShakingButton ? "shake" : ""}
                 type="button"
+                disabled={isBusy}
+                aria-busy={isCheckingId}
                 onAnimationEnd={() => setIdShakingButton(false)}
                 onClick={handleIdCheck}
               >
-                중복 확인
+                {isCheckingId ? "확인 중" : "중복 확인"}
               </IdCheckButton>
             )}
           </InputIdGroup>
@@ -376,9 +396,13 @@ function AuthForm({ mode, onSubmit }) {
               ref={passwordRef}
               name="password"
               type={showPassword ? "text" : "password"}
-              placeholder={mode === "signup" ? "Password (4자 이상)" : ""}
+              autoComplete={
+                mode === "signup" ? "new-password" : "current-password"
+              }
+              placeholder={mode === "signup" ? NEW_PASSWORD_PLACEHOLDER : ""}
               value={formData.password}
               onChange={handleChange}
+              disabled={isSubmitting}
             />
 
             <PasswordHidenButton
@@ -394,7 +418,10 @@ function AuthForm({ mode, onSubmit }) {
               )}
             </PasswordHidenButton>
           </PasswordGroup>
-          <ErrorMessage $visible={!!fieldErrors.password}>
+          <ErrorMessage
+            className="password-error"
+            $visible={!!fieldErrors.password}
+          >
             {fieldErrors.password && (
               <>
                 <ErrorIcon />
@@ -414,9 +441,11 @@ function AuthForm({ mode, onSubmit }) {
                 ref={passwordConfirmRef}
                 name="passwordConfirm"
                 type={showPasswordConfirm ? "text" : "password"}
-                placeholder="Password (4자 이상)"
+                autoComplete="new-password"
+                placeholder="비밀번호 재확인"
                 value={formData.passwordConfirm}
                 onChange={handleChange}
+                disabled={isSubmitting}
               />
 
               <PasswordHidenButton
@@ -462,6 +491,7 @@ function AuthForm({ mode, onSubmit }) {
                 placeholder="010-0000-0000"
                 value={formData.contact}
                 onChange={handleChange}
+                disabled={isSubmitting}
                 onBlur={() => {
                   setFormData((data) => ({
                     ...data,
@@ -488,6 +518,7 @@ function AuthForm({ mode, onSubmit }) {
                 placeholder="주소"
                 value={formData.address}
                 onChange={handleChange}
+                disabled={isSubmitting}
               />
               <ErrorMessage $visible={!!fieldErrors.address}>
                 {fieldErrors.address && (
@@ -511,6 +542,7 @@ function AuthForm({ mode, onSubmit }) {
                   type="checkbox"
                   checked={isAllChecked}
                   onChange={handleAllCheck}
+                  disabled={isSubmitting}
                 />
                 전체 동의
               </label>
@@ -523,6 +555,7 @@ function AuthForm({ mode, onSubmit }) {
                 type="checkbox"
                 checked={terms}
                 onChange={handleChange}
+                disabled={isSubmitting}
               />
               [필수] 이용약관 동의
             </label>
@@ -534,6 +567,7 @@ function AuthForm({ mode, onSubmit }) {
                 type="checkbox"
                 checked={privacy}
                 onChange={handleChange}
+                disabled={isSubmitting}
               />
               [필수] 개인정보 수집 및 이용 동의
             </label>
@@ -544,6 +578,7 @@ function AuthForm({ mode, onSubmit }) {
                 type="checkbox"
                 checked={marketing}
                 onChange={handleChange}
+                disabled={isSubmitting}
               />
               [선택] 마케팅 정보 수신 동의
             </label>
@@ -558,7 +593,7 @@ function AuthForm({ mode, onSubmit }) {
           </TermsGroup>
         )}
         {message && (
-          <ErrorMessage>
+          <ErrorMessage $visible>
             <ErrorIcon />
             <span>{message}</span>
           </ErrorMessage>
@@ -568,9 +603,15 @@ function AuthForm({ mode, onSubmit }) {
           className={shakingButton ? "shake" : ""}
           type="submit"
           title={mode === "signup" ? "회원가입" : "로그인"}
+          disabled={isBusy}
+          aria-busy={isSubmitting}
           onAnimationEnd={() => setShakingButton(false)}
         >
-          {mode === "signup" ? "Sign Up" : "Log in"}
+          {isSubmitting
+            ? "처리 중..."
+            : mode === "signup"
+              ? "Sign Up"
+              : "Log in"}
         </Button>
       </Form>
     </>

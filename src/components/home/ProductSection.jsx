@@ -15,6 +15,7 @@ import {
 } from "../../styles/MainStyles/ProductSection.styles";
 import { ChevronLeftIcon, ChevronRightIcon } from "../icons/Icons";
 import ProductCard from "../product/ProductCard";
+import { createAuthSessionGuard } from "../../utils/createAuthSessionGuard";
 import categories from "../../data/categories";
 import { getProducts, deriveBadgeFields } from "../../api/productsApi";
 import { useState, useEffect, useRef } from "react";
@@ -405,7 +406,13 @@ function MobileProductGroup({ title, items, isBest = false, onAddToCart }) {
   );
 }
 
-function ProductGroup({ title, items, isBest = false, onAddToCart }) {
+function ProductGroup({
+  title,
+  items,
+  isBest = false,
+  onAddToCart,
+  hasError = false,
+}) {
   const theme = useTheme();
   const mobileQuery = theme.media.mobile.replace("@media", "").trim();
 
@@ -428,6 +435,17 @@ function ProductGroup({ title, items, isBest = false, onAddToCart }) {
       mediaQuery.removeEventListener("change", handleChange);
     };
   }, [mobileQuery]);
+
+  if (hasError) {
+    return (
+      <ProductsSection isBest={isBest}>
+        <ProductTitle>{title}</ProductTitle>
+        <p role="alert">
+          상품을 불러오지 못했습니다. 새로고침 후 다시 시도해주세요.
+        </p>
+      </ProductsSection>
+    );
+  }
 
   if (isMobile) {
     return (
@@ -453,10 +471,10 @@ function ProductGroup({ title, items, isBest = false, onAddToCart }) {
 function ProductSection({ onInitialLoadComplete }) {
   const [bestProducts, setBestProducts] = useState([]);
   const [newProducts, setNewProducts] = useState([]);
-
-  const cartItems = useCartStore((s) => s.cartItems);
   const addToCart = useCartStore((s) => s.addToCart);
   const removeItem = useCartStore((s) => s.removeItem);
+  const [bestError, setBestError] = useState(false);
+  const [newError, setNewError] = useState(false);
 
   // 서버 API 호출 및 상태 업데이트
   useEffect(() => {
@@ -464,7 +482,7 @@ function ProductSection({ onInitialLoadComplete }) {
 
     const fetchMainProducts = async () => {
       try {
-        const [bestResult, newResult] = await Promise.all([
+        const [bestResult, newResult] = await Promise.allSettled([
           getProducts({
             isBest: true,
             soldOut: false,
@@ -480,15 +498,27 @@ function ProductSection({ onInitialLoadComplete }) {
           }),
         ]);
 
-        const bestItems = bestResult.products || [];
-        const newItems = newResult.products || [];
-
         if (!alive) return;
 
-        setBestProducts(bestItems);
-        setNewProducts(newItems);
-      } catch (error) {
-        console.error("상품 데이터 조회 실패", error);
+        const bestItems =
+          bestResult.status === "fulfilled" &&
+          Array.isArray(bestResult.value?.products)
+            ? bestResult.value.products
+            : null;
+        const newItems =
+          newResult.status === "fulfilled" &&
+          Array.isArray(newResult.value?.products)
+            ? newResult.value.products
+            : null;
+
+        setBestProducts(bestItems ?? []);
+        setNewProducts(newItems ?? []);
+        setBestError(bestItems === null);
+        setNewError(newItems === null);
+      } catch {
+        if (!alive) return;
+        setBestError(true);
+        setNewError(true);
       } finally {
         if (alive) {
           onInitialLoadComplete?.(true);
@@ -508,32 +538,37 @@ function ProductSection({ onInitialLoadComplete }) {
     const allLoadedProducts = [...bestProducts, ...newProducts];
     const product = allLoadedProducts.find((p) => p.id === productId);
 
-    if (!product) return;
+    if (!product) return false;
+
+    const isSessionChanged = createAuthSessionGuard();
 
     try {
-      // 장바구니에 해당 상품이 이미 있는지 검사
-      const existingItem = cartItems.find(
-        (item) => item.productId === product.id,
-      );
+      const existingItem = useCartStore
+        .getState()
+        .cartItems.find((item) => item.productId === product.id);
 
       if (existingItem) {
-        // 이미 담겨있으면 삭제
-        await removeItem(existingItem.cartItemId);
+        const result = await removeItem(existingItem.cartItemId);
+        if (!result || isSessionChanged()) return false;
         showSuccessToast("장바구니에서 삭제했습니다.");
       } else {
-        // 안 담겨있으면 추가
-        await addToCart({
+        const result = await addToCart({
           productId: product.id,
           name: product.name,
           price: product.discountPrice || product.price,
           imageUrl: product.imageUrl,
           isSoldOut: product.soldOut,
         });
+        if (!result || isSessionChanged()) return false;
         showSuccessToast("장바구니에 담았습니다.");
       }
-    } catch (err) {
-      console.error("장바구니 업데이트 실패:", err);
+
+      return true;
+    } catch {
+      if (isSessionChanged()) return false;
       showFailToast("장바구니 처리에 실패했습니다.");
+
+      return false;
     }
   };
 
@@ -543,11 +578,13 @@ function ProductSection({ onInitialLoadComplete }) {
         title="Best Items"
         items={bestProducts}
         isBest
+        hasError={bestError}
         onAddToCart={handleAddToCart}
       />
       <ProductGroup
         title="New Items"
         items={newProducts}
+        hasError={newError}
         onAddToCart={handleAddToCart}
       />
     </>

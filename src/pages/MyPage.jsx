@@ -1,19 +1,19 @@
-import useAuthStore from "../store/UseAuthStore";
-import useWishlistStore from "../store/wishlistStore";
 import { z } from "zod";
-import { signupSchema } from "../schema/AuthSchema";
-import { useState, useEffect, useRef } from "react";
-import { useLocation, Link } from "react-router";
-import useLoadingStore from "../store/UseLoadingStore";
-import useCartStore from "../store/cartStore";
-import useToggle from "../hook/useToggle";
 import {
-  logout,
-  getMe,
-  updateMe,
-  updatePassword,
-  deleteMe,
-} from "../api/authApi";
+  signupSchema,
+  newPasswordSchema,
+  NEW_PASSWORD_PLACEHOLDER,
+  NEW_PASSWORD_REQUIREMENT_MESSAGE,
+} from "../schema/AuthSchema";
+import { useState, useEffect, useRef } from "react";
+import { useLocation } from "react-router";
+import useRequestLock from "../hook/useRequestLock";
+import useLoadingStore from "../store/UseLoadingStore";
+import useLogout from "../hook/useLogout";
+import { clearAuthSession } from "../utils/clearAuthSession";
+import { createAuthSessionGuard } from "../utils/createAuthSessionGuard";
+import useToggle from "../hook/useToggle";
+import { getMe, updateMe, updatePassword, deleteMe } from "../api/authApi";
 import {
   showSuccessToast,
   showFailToast,
@@ -27,7 +27,6 @@ import {
   IconEyeClosed,
 } from "@tabler/icons-react";
 import { WishlistSection } from "./WishListSection";
-
 import {
   MypageBox,
   MypageTitle,
@@ -72,19 +71,14 @@ import {
 } from "../styles/MyPage.styles";
 
 const ChangePasswordSchema = z.object({
-  newPassword: signupSchema.shape.password,
+  newPassword: newPasswordSchema,
 });
 
 function Mypage() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-
+  const logout = useLogout();
   const finishPageLoading = useLoadingStore((state) => state.finishPageLoading);
-
-  const clearUser = useAuthStore((state) => state.clearUser);
-  const clearWishlist = useWishlistStore((state) => state.clearWishlist);
-  const clearLocalCart = useCartStore((s) => s.clearLocalCart);
-
   const [isLogOutModalOpen, setIsLogOutModalOpen] = useState(false);
   const [isDeleteUserModalOpen, setIsDeleteUserModalOpen] = useState(false);
   const [isPasswordChangeModalOpen, setIsPasswordChangeModalOpen] =
@@ -95,9 +89,11 @@ function Mypage() {
   const [errors, setErrors] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [shakingButton, setShakingButton] = useState(false);
-
-  const [isSaving, setIsSaving] = useState(false);
-  const [isPasswordSaving, setIsPasswordSaving] = useState(false);
+  const { pendingAction, startRequest } = useRequestLock();
+  const isSaving = pendingAction === "profile";
+  const isPasswordSaving = pendingAction === "password";
+  const isDeleting = pendingAction === "delete";
+  const isBusy = pendingAction !== null;
 
   const [showCurrentPassword, toggleCurrentPassword, setShowCurrentPassword] =
     useToggle();
@@ -124,9 +120,14 @@ function Mypage() {
   const addressRef = useRef(null);
 
   useEffect(() => {
+    let ignore = false;
+    const isSessionChanged = createAuthSessionGuard();
+
     const fetchUserInfo = async () => {
       try {
         const result = await getMe();
+
+        if (ignore || isSessionChanged()) return;
 
         setFirstName(result.userInfo.firstName ?? "");
         setLastName(result.userInfo.lastName ?? "");
@@ -136,21 +137,24 @@ function Mypage() {
         setAddress(result.userInfo.address ?? "");
         setId(result.userInfo.id ?? "");
         finishPageLoading(pathname);
-      } catch (error) {
+      } catch {
+        if (ignore || isSessionChanged()) return;
         showFailToast(
           "회원정보를 불러오기 실패하였습니다. 다시 시도 해주세요.",
         );
         navigate("/");
       }
     };
-
     fetchUserInfo();
+    return () => {
+      ignore = true;
+    };
   }, [pathname, finishPageLoading, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (isSaving) return;
+    if (isBusy) return;
 
     const updatedUserInfo = MyPageSchema.safeParse({
       firstName,
@@ -162,46 +166,52 @@ function Mypage() {
 
     if (!updatedUserInfo.success) {
       const ErrorsMsg = z.flattenError(updatedUserInfo.error).fieldErrors;
+
       setErrors(Object.values(ErrorsMsg).flat()[0]);
       setShakingButton(true);
 
       const firstErrorField = updatedUserInfo.error.issues[0]?.path[0];
-
       const inputRefs = {
         firstName: firstNameRef,
         lastName: lastNameRef,
         contact: contactRef,
         address: addressRef,
       };
-
       inputRefs[firstErrorField]?.current?.focus();
-
       return;
     }
 
-    try {
-      setIsSaving(true);
+    const request = startRequest("profile");
 
+    if (!request) return;
+
+    const isSessionChanged = createAuthSessionGuard();
+
+    try {
       const formattedUserInfo = {
         ...updatedUserInfo.data,
         contact: formatPhoneNumber(updatedUserInfo.data.contact),
       };
 
-      await updateMe(formattedUserInfo);
+      const result = await updateMe(formattedUserInfo);
+
+      if (!request.isCurrent() || isSessionChanged()) return;
+      if (result?.success === false)
+        throw new Error(result.message || "회원정보 수정에 실패했습니다.");
+
       setSavedFirstName(formattedUserInfo.firstName);
       setSavedLastName(formattedUserInfo.lastName);
       setContact(formattedUserInfo.contact);
       setAddress(formattedUserInfo.address);
-      setSavedFirstName(formattedUserInfo.firstName);
-      setSavedLastName(formattedUserInfo.lastName);
       showSuccessToast("회원정보 수정 완료!");
       setShakingButton(false);
       setErrors("");
-    } catch (error) {
+    } catch {
+      if (!request.isCurrent() || isSessionChanged()) return;
       setShakingButton(true);
       showFailToast("회원정보 수정이 실패하였습니다. 다시 시도해주세요.");
     } finally {
-      setIsSaving(false);
+      request.finish();
     }
   };
 
@@ -219,41 +229,48 @@ function Mypage() {
   };
 
   const handleLogout = async () => {
-    try {
-      await logout();
-      localStorage.removeItem("token");
-      clearUser();
-      clearWishlist();
-      clearLocalCart();
-      setIsLogOutModalOpen(false);
-      showSuccessToast("로그아웃되었습니다.");
-      navigate("/");
-    } catch (error) {
-      showFailToast("로그아웃에 실패했습니다.");
-    }
+    setIsLogOutModalOpen(false);
+    await logout();
   };
 
   const handleDeleteUser = async () => {
+    if (isBusy) return;
+
+    const request = startRequest("delete");
+
+    if (!request) return;
+
+    const isSessionChanged = createAuthSessionGuard();
+
     try {
-      await deleteMe();
-      localStorage.removeItem("token");
-      clearUser();
-      clearWishlist();
-      clearLocalCart();
+      const result = await deleteMe();
+
+      if (!request.isCurrent() || isSessionChanged()) return;
+      if (result?.success === false)
+        throw new Error(result.message || "회원 탈퇴에 실패했습니다.");
+
+      clearAuthSession();
       showSuccessToast("회원 탈퇴가 완료되었습니다.");
       navigate("/");
-    } catch (error) {
+    } catch {
+      if (!request.isCurrent() || isSessionChanged()) return;
       showFailToast("회원 탈퇴에 실패했습니다. 다시 시도해주세요.");
     } finally {
-      setIsDeleteUserModalOpen(false);
+      if (request.isCurrent()) setIsDeleteUserModalOpen(false);
+      request.finish();
     }
   };
 
   const handlePasswordChange = async () => {
-    if (isPasswordSaving) return;
+    if (isBusy) return;
 
     if (!currentPassword) {
       setPasswordError("현재 비밀번호를 입력해주세요.");
+      return;
+    }
+
+    if (!newPassword) {
+      setPasswordError("새 비밀번호를 입력해주세요.");
       return;
     }
 
@@ -281,21 +298,32 @@ function Mypage() {
       return;
     }
 
-    try {
-      setIsPasswordSaving(true);
+    const request = startRequest("password");
 
-      await updatePassword({
+    if (!request) return;
+
+    const isSessionChanged = createAuthSessionGuard();
+
+    try {
+      const result = await updatePassword({
         currentPassword,
         newPassword,
       });
+
+      if (!request.isCurrent() || isSessionChanged()) return;
+      if (result?.success === false) {
+        setPasswordError(result.message || "비밀번호 변경에 실패했습니다.");
+        return;
+      }
 
       resetPasswordModal();
       setIsPasswordChangeModalOpen(false);
       showSuccessToast("비밀번호가 성공적으로 변경되었습니다.");
     } catch (error) {
-      setPasswordError(error.message);
+      if (!request.isCurrent() || isSessionChanged()) return;
+      setPasswordError(error.message || "비밀번호 변경에 실패했습니다.");
     } finally {
-      setIsPasswordSaving(false);
+      request.finish();
     }
   };
 
@@ -309,10 +337,8 @@ function Mypage() {
     setCurrentPassword("");
     setNewPassword("");
     setPasswordError("");
-
     setShowCurrentPassword(false);
     setShowNewPassword(false);
-
     setNewPasswordConfirm("");
     setShowNewPasswordConfirm(false);
   };
@@ -370,6 +396,7 @@ function Mypage() {
                       ref={firstNameRef}
                       id="firstName"
                       type="text"
+                      disabled={isSaving}
                       value={firstName}
                       placeholder="ex)길동"
                       onChange={handleInputChange(setFirstName)}
@@ -386,6 +413,7 @@ function Mypage() {
                       id="lastName"
                       placeholder="ex)홍"
                       type="text"
+                      disabled={isSaving}
                       value={lastName}
                       onChange={handleInputChange(setLastName)}
                     />
@@ -406,6 +434,7 @@ function Mypage() {
                       ref={contactRef}
                       id="contact"
                       type="tel"
+                      disabled={isSaving}
                       placeholder="ex)010-0000-0000"
                       value={contact}
                       onChange={handleInputChange(setContact)}
@@ -422,6 +451,7 @@ function Mypage() {
                       ref={addressRef}
                       id="address"
                       type="text"
+                      disabled={isSaving}
                       value={address}
                       onChange={handleInputChange(setAddress)}
                     />
@@ -441,7 +471,7 @@ function Mypage() {
                   <SaveButton
                     className={shakingButton ? "shake" : ""}
                     type="submit"
-                    disabled={isSaving}
+                    disabled={isBusy}
                     title={isSaving ? "저장 중" : "회원정보 저장"}
                     onAnimationEnd={() => setShakingButton(false)}
                   >
@@ -457,18 +487,20 @@ function Mypage() {
               <SettingsTitle>Account Settings</SettingsTitle>
               <Settingstext>
                 회원 탈퇴시 모든 계정 정보가 영구적으로 삭제되며, 복구할 수
-                없습니다. <br /> 비말번호 변경은 보안을 위해 주기적으로
-                권장드립니다.
+                없습니다. <br /> 비밀번호 유출이 의심되는 경우 비밀번호를
+                변경해주세요.
               </Settingstext>
               <SettingsBtnGroup>
                 <SettingsDeleteBtn
                   title="회원 탈퇴"
+                  disabled={isBusy}
                   onClick={() => setIsDeleteUserModalOpen(true)}
                 >
                   Delete account
                 </SettingsDeleteBtn>
                 <SettingsChangeBtn
                   title="비밀번호 변경"
+                  disabled={isBusy}
                   onClick={() => setIsPasswordChangeModalOpen(true)}
                 >
                   Change Password
@@ -491,9 +523,12 @@ function Mypage() {
                 description={
                   "회원 탈퇴를 진행하시겠습니까?\n탈퇴 후 계정 정보가 모두 삭제되며 복구가 불가능 합니다."
                 }
-                confirmText="Confirm"
+                confirmText={isDeleting ? "처리 중..." : "Confirm"}
                 confirmTitle="회원 탈퇴"
-                onClose={() => setIsDeleteUserModalOpen(false)}
+                confirmDisabled={isBusy}
+                onClose={() => {
+                  if (!isDeleting) setIsDeleteUserModalOpen(false);
+                }}
                 onConfirm={handleDeleteUser}
               />
             )}
@@ -501,8 +536,9 @@ function Mypage() {
               <Modal
                 title="Change Password"
                 description="현재 비밀번호와 변경할 비밀번호를 입력해 주세요."
-                confirmText="Save"
+                confirmText={isPasswordSaving ? "Saving..." : "Save"}
                 confirmTitle="저장"
+                confirmDisabled={isBusy}
                 icon={<IconPencil size={24} stroke={1.5} color="#ff5a2f" />}
                 onClose={handlePasswordModalClose}
                 onConfirm={handlePasswordChange}
@@ -522,6 +558,8 @@ function Mypage() {
                       <PasswordInput
                         id="currentPassword"
                         type={showCurrentPassword ? "text" : "password"}
+                        disabled={isPasswordSaving}
+                        autoComplete="current-password"
                         placeholder="Current Password"
                         value={currentPassword}
                         onChange={(e) => {
@@ -562,7 +600,9 @@ function Mypage() {
                       <PasswordInput
                         id="newPassword"
                         type={showNewPassword ? "text" : "password"}
-                        placeholder="New Password (4자 이상)"
+                        disabled={isPasswordSaving}
+                        autoComplete="new-password"
+                        placeholder={NEW_PASSWORD_PLACEHOLDER}
                         value={newPassword}
                         onChange={(e) => {
                           setNewPassword(e.target.value);
@@ -598,7 +638,9 @@ function Mypage() {
                       <PasswordInput
                         id="newPasswordConfirm"
                         type={showNewPasswordConfirm ? "text" : "password"}
-                        placeholder="New Password Confirm"
+                        disabled={isPasswordSaving}
+                        autoComplete="new-password"
+                        placeholder={NEW_PASSWORD_PLACEHOLDER}
                         value={newPasswordConfirm}
                         onChange={(e) => {
                           setNewPasswordConfirm(e.target.value);
@@ -630,9 +672,9 @@ function Mypage() {
                   </PasswordField>
 
                   {passwordError && (
-                    <PasswordError>
+                    <PasswordError role="alert">
                       <IconCircleX size={18} stroke={1.5} color="#e64b3c" />
-                      {passwordError}
+                      <span>{passwordError}</span>
                     </PasswordError>
                   )}
                 </PasswordFormBox>

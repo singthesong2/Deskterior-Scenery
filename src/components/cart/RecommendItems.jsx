@@ -8,6 +8,7 @@ import { getProducts } from "../../api/productsApi";
 import ProductCard from "../product/ProductCard";
 import useCartStore from "../../store/cartStore";
 import useProductCatalogStore from "../../store/productCatalogStore";
+import { createAuthSessionGuard } from "../../utils/createAuthSessionGuard";
 import {
   RecommendContainer,
   SectionTitle,
@@ -63,8 +64,7 @@ const RecommendItems = ({ cartLoaded }) => {
         // 랜덤
         const shuffled = [...availableProducts].sort(() => 0.5 - Math.random());
         setRecommendList(shuffled.slice(0, 3));
-      } catch (error) {
-        console.error("추천 상품을 불러오는 데 실패했습니다:", error);
+      } catch {
       } finally {
         setIsLoading(false);
       }
@@ -75,16 +75,23 @@ const RecommendItems = ({ cartLoaded }) => {
 
   // 장바구니 담는 함수
   const handleAddToCart = async (product) => {
+    const isSessionChanged = createAuthSessionGuard();
+
     try {
       const cartProduct = {
         ...product,
         productId: product.id,
         imageUrl: product.images?.[0] || product.imageUrl,
       };
-      await addToCart(cartProduct, 1);
+
+      const result = await addToCart(cartProduct, 1);
+      if (!result || isSessionChanged()) return false;
       showSuccessToast("장바구니에 담았습니다.");
-    } catch (error) {
+      return true;
+    } catch {
+      if (isSessionChanged()) return false;
       showFailToast("장바구니 담기에 실패했습니다.");
+      return false;
     }
   };
 

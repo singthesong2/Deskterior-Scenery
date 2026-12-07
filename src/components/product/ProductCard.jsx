@@ -3,9 +3,10 @@ import { useTheme } from "@emotion/react";
 import { BasketIcon, HeartIcon, StarIcon } from "../icons/Icons";
 import Badge from "../common/Badge";
 import { showSuccessToast, showFailToast } from "../common/ShowToast";
-import { wishlistApi } from "../../api/wishlistApi";
 import useWishlistStore from "../../store/wishlistStore";
 import useCartStore from "../../store/cartStore";
+import { createAuthSessionGuard } from "../../utils/createAuthSessionGuard";
+import { getSafeImageUrl } from "../../utils/safeImageUrl";
 import PRODUCT_NAME_KO from "../../data/productNamesKo";
 import * as S from "../../styles/ListPageStyles/ProductCard.styles";
 
@@ -18,14 +19,18 @@ const ProductCard = ({
   showCategory = false,
   isBest = false,
   isNew = false,
-
   background,
   imagePriority = false,
 }) => {
   const theme = useTheme();
+  const isCartMutating = useCartStore(
+    (state) => state.isCartMutating || state.isMerging,
+  );
   const liked = useWishlistStore((state) => state.likedIds.has(product.id));
   const toggleLike = useWishlistStore((state) => state.toggleLike);
-  const [isWishlistPending, setIsWishlitPending] = useState(false);
+  const isWishlistPending = useWishlistStore(
+    (state) => state.isWishlistMutating,
+  );
   const [justAdded, setJustAdded] = useState(false);
   const clipId = useId();
   const inCart = useCartStore((state) =>
@@ -37,47 +42,41 @@ const ProductCard = ({
   const safeRating = Math.min(5, Math.max(0, Number(product.rating) || 0));
   const safeCount = Number(product.reviewCount) || 0;
   const safePrice = Number(product.price) || 0;
+  const safeImageUrl = getSafeImageUrl(product.imageUrl);
 
   // 빈(placeholder) 카드는 링크 없음
   const isClickable = Boolean(product?.id) && product.id !== "placeholder";
 
   const handleToggleLike = async () => {
-    // 연속 클릭으로 요청이 중복되는 것을 방지
-    if (isWishlistPending) return;
-
-    setIsWishlitPending(true);
+    if (useWishlistStore.getState().isWishlistMutating) return;
+    const isSessionChanged = createAuthSessionGuard();
 
     try {
-      const response = liked
-        ? await wishlistApi.removeWishlistItem(product.id)
-        : await wishlistApi.addWishlistItem(product.id);
+      const result = await toggleLike(product.id, liked);
 
-      if (!response.success) {
-        throw new Error(response.message || "위시리스트 등록에 실패했습니다.");
-      }
-
-      toggleLike(product.id);
-
-      if (liked) {
-        onWishlistRemove?.(product.id);
-      }
+      if (!result || isSessionChanged()) return;
+      if (!result.liked) onWishlistRemove?.(product.id);
 
       showSuccessToast(
-        liked
-          ? "위시리스트에서 삭제되었습니다."
-          : "위시리스트에 추가되었습니다.",
+        result.liked
+          ? "위시리스트에 추가되었습니다."
+          : "위시리스트에서 삭제되었습니다.",
       );
     } catch (error) {
-      console.error("위시리스트 변경 실패:", error);
-      showFailToast("로그인 후 이용할 수 있습니다.");
-    } finally {
-      setIsWishlitPending(false);
+      if (isSessionChanged()) return;
+      showFailToast(
+        error.message === "로그인 후 이용할 수 있습니다."
+          ? error.message
+          : "찜 변경에 실패했습니다.",
+      );
     }
   };
 
-  const handleAddToCart = () => {
-    onAddToCart?.(product.id);
-    setJustAdded(true);
+  const handleAddToCart = async () => {
+    if (useCartStore.getState().isCartMutating) return;
+    const result = await onAddToCart?.(product.id);
+
+    if (result === true) setJustAdded(true);
   };
 
   return (
@@ -95,14 +94,14 @@ const ProductCard = ({
           </S.BadgeGroup>
         )}
 
-        {product.imageUrl &&
+        {safeImageUrl &&
           (isClickable ? (
             <S.ImageLink
               to={`/products/${product.id}`}
               aria-label={`${product.name} 상세 보기`}
             >
               <S.ProductImage
-                src={product.imageUrl}
+                src={safeImageUrl}
                 alt={product.name}
                 loading={imagePriority ? "eager" : "lazy"}
                 fetchPriority={imagePriority ? "high" : "auto"}
@@ -111,14 +110,13 @@ const ProductCard = ({
             </S.ImageLink>
           ) : (
             <S.ProductImage
-              src={product.imageUrl}
+              src={safeImageUrl}
               alt={product.name}
               loading={imagePriority ? "eager" : "lazy"}
               fetchPriority={imagePriority ? "high" : "auto"}
               decoding="async"
             />
           ))}
-
         <S.IconStack>
           <S.LikeButton
             type="button"
@@ -135,9 +133,10 @@ const ProductCard = ({
             aria-label="장바구니 담기"
             title="담기"
             onClick={handleAddToCart}
+            disabled={isCartMutating}
             data-just-added={justAdded}
             onAnimationEnd={(event) => {
-              // 버튼 자신의 흔들림 애니메이션이 끝났을 때만 반응 (물결 애니메이션 버블링 제외)
+              // 버튼 자신의 흔들림 애니메이션이 끝났을 때만 반응
               if (event.target === event.currentTarget) setJustAdded(false);
             }}
           >

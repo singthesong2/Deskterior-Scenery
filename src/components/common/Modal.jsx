@@ -20,6 +20,10 @@ const Modal = ({
   onConfirm,
   children,
   icon,
+  cancelText = "Cancel",
+  cancelTitle = "취소",
+  closeOnOverlayClick = true,
+  confirmDisabled = false,
 }) => {
   return (
     <AnimatePresence>
@@ -29,7 +33,7 @@ const Modal = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          onClick={onClose}
+          onClick={closeOnOverlayClick ? onClose : undefined}
         >
           <ModalBox
             initial={{ opacity: 0, scale: 0.9 }}
@@ -75,10 +79,14 @@ const Modal = ({
 
             {/* 버튼 */}
             <ButtonGroup>
-              <CancelButton title="취소" onClick={onClose}>
-                Cancel
+              <CancelButton title={cancelTitle} onClick={onClose}>
+                {cancelText}
               </CancelButton>
-              <ConfirmButton title={confirmTitle} onClick={onConfirm}>
+              <ConfirmButton
+                title={confirmTitle}
+                onClick={onConfirm}
+                disabled={confirmDisabled}
+              >
                 {confirmText}
               </ConfirmButton>
             </ButtonGroup>

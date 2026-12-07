@@ -1,28 +1,87 @@
 const BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
+let unauthorizedHandler = null;
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler;
+}
+
+export class ApiError extends Error {
+  constructor(message, { status = null, code = null, cause } = {}) {
+    super(message, { cause });
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export async function clientApi(endpoint, option = {}) {
+  const { skipAuthCheck = false, ...fetchOption } = option;
   const token = localStorage.getItem("token");
+  const handler = unauthorizedHandler;
+  const session = !skipAuthCheck && token ? handler?.getSession() : null;
+  let response;
 
-  const response = await fetch(`${BASE_URL}${endpoint}`, {
-    // 로그인 여부에 따라 같은 URL이어도 응답이 달라질 수 있어서, 브라우저가
-    // 예전(다른 로그인 상태의) 응답을 재사용(304)하지 않게 캐시를 아예 안 쓴다.
-    cache: "no-store",
-    ...option,
-    headers: {
-      "Content-Type": "application/json",
+  try {
+    response = await fetch(`${BASE_URL}${endpoint}`, {
+      cache: "no-store",
+      ...fetchOption,
+      headers: {
+        "Content-Type": "application/json",
+        ...(token && {
+          Authorization: `Bearer ${token}`,
+        }),
+        ...fetchOption.headers,
+      },
+    });
+  } catch (error) {
+    if (error?.name === "AbortError" || fetchOption.signal?.aborted)
+      throw error;
 
-      ...(token && {
-        Authorization: `Bearer ${token}`,
-      }),
+    throw new ApiError("서버에 연결하지 못했습니다. 다시 시도해주세요.", {
+      code: "NETWORK_ERROR",
+      cause: error,
+    });
+  }
 
-      ...option.headers,
-    },
-  });
+  let result;
 
-  const result = await response.json();
+  try {
+    result = await response.json();
+  } catch (error) {
+    if (error?.name === "AbortError" || fetchOption.signal?.aborted)
+      throw error;
+    if (response.ok) {
+      throw new ApiError("서버 응답을 읽지 못했습니다.", {
+        status: response.status,
+        code: "INVALID_RESPONSE",
+        cause: error,
+      });
+    }
+  }
 
   if (!response.ok) {
-    throw new Error(result.message || `API Error : ${response.status}`);
+    const serverMessage =
+      typeof result?.message === "string" && result.message.trim()
+        ? result.message
+        : null;
+    const message =
+      response.status >= 500 && response.status <= 599
+        ? "서버 오류가 발생했습니다. 다시 시도해주세요."
+        : serverMessage || `요청 처리에 실패했습니다. (${response.status})`;
+
+    if (response.status === 401 && session && handler) {
+      await handler.handleUnauthorized({
+        endpoint,
+        method: fetchOption.method ?? "GET",
+        token,
+        session,
+      });
+    }
+    throw new ApiError(message, {
+      status: response.status,
+    });
   }
+
   return result;
 }

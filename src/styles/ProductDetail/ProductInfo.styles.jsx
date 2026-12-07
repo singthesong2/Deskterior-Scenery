@@ -6,7 +6,16 @@ export const Wrapper = styled.div(({ theme }) => ({
   gap: theme.spacing.lg,
 }));
 
-// 상품 정보 하단 구분 바
+export const MobileShareSlot = styled.div(({ theme }) => ({
+  display: "none",
+
+  [theme.media.mobile]: {
+    display: "flex",
+    alignItems: "center",
+    flexShrink: 0,
+  },
+}));
+
 export const Divider = styled.div(({ theme }) => ({
   height: "0.0625rem",
   alignSelf: "stretch",
@@ -49,6 +58,14 @@ export const RatingRow = styled.p(({ theme }) => ({
 export const Stars = styled.span(({ theme }) => ({
   display: "inline-flex",
   color: theme.colors.emphasis,
+}));
+
+export const PriceRow = styled.div(({ theme }) => ({
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  gap: theme.spacing.sm,
+  minWidth: 0,
 }));
 
 export const Price = styled.strong(({ theme }) => ({

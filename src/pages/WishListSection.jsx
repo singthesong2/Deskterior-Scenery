@@ -12,6 +12,7 @@ import {
   EmptyText,
   ExploreButton,
 } from "../styles/WishListSection.styles";
+import { createAuthSessionGuard } from "../utils/createAuthSessionGuard";
 import ProductCard from "../components/product/ProductCard";
 import Loading from "../components/common/Loading";
 import Modal from "../components/common/Modal";
@@ -19,12 +20,10 @@ import {
   showFailToast,
   showSuccessToast,
 } from "../components/common/ShowToast";
-import { wishlistApi } from "../api/wishlistApi";
-
+import useAuthStore from "../store/UseAuthStore";
 import useWishlistStore from "../store/wishlistStore";
 import useCartStore from "../store/cartStore";
 import useProductCatalogStore from "../store/productCatalogStore";
-
 import { useState, useEffect } from "react";
 
 // 보여줄 최대 카드 수
@@ -34,58 +33,59 @@ const MORE_PAGE_SIZE = 3;
 function WishlistSection() {
   const [items, setItems] = useState([]);
   const [visibleCount, setVisiblecount] = useState(INITIAL_PAGE_SIZE);
-  const [isDeleting, setIsDeleting] = useState(false);
+  const isDeleting = useWishlistStore((state) => state.isWishlistMutating);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [retryCount, setRetryCount] = useState(0);
-
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
-
-  const visibleItems = items.slice(0, visibleCount);
-  const hasItems = items.length > 0;
-  const hasMore = visibleCount < items.length;
-
-  const setLikedIds = useWishlistStore((state) => state.setLikedIds);
+  const [loadedUser, setLoadedUser] = useState(null);
+  const user = useAuthStore((state) => state.user);
+  const likedIds = useWishlistStore((state) => state.likedIds);
+  const currentItems =
+    user && loadedUser === user
+      ? items.filter((item) => likedIds.has(item.id))
+      : [];
+  const visibleItems = currentItems.slice(0, visibleCount);
+  const hasItems = currentItems.length > 0;
+  const hasMore = visibleCount < currentItems.length;
+  const isWishlistLoading = Boolean(user) && (isLoading || loadedUser !== user);
+  const currentError = user && loadedUser === user ? errorMessage : "";
+  const fetchWishlistFromStore = useWishlistStore(
+    (state) => state.fetchWishlist,
+  );
+  const deleteAllWishlist = useWishlistStore(
+    (state) => state.deleteAllWishlist,
+  );
   const addToCart = useCartStore((state) => state.addToCart);
   const fetchCatalog = useProductCatalogStore((state) => state.fetchCatalog);
 
   // 위시리스트 조회
   useEffect(() => {
+    if (!user) return;
+
     let ignore = false;
+    const token = localStorage.getItem("token");
+
+    const isCurrent = () =>
+      !ignore &&
+      useAuthStore.getState().user === user &&
+      localStorage.getItem("token") === token;
 
     async function fetchWishlist() {
       setIsLoading(true);
       setErrorMessage("");
 
       try {
-        // /wishlist 응답에는 badge/stock(Best·New·Sold out 판단 근거)이 아예
-        // 내려오지 않아서, 카탈로그(id로 캐싱된 상품 목록)와 함께 불러와 보강한다.
-        // fetchCatalog는 앱 전체에서 한 번만 요청하고 이후엔 캐시를 재사용하며,
-        // 실패해도 내부에서 처리하고 빈 객체를 반환하므로 여기서 따로 catch할 필요는 없다
-        // 카탈로그 자체가 이전에 실패한 상태(쿨다운 중)라면, 사용자가
-        // Retry를 눌렀을 때만 그 쿨다운을 무시하고 다시 시도한다. 위시리스트만
-        // 실패했던 거라면 카탈로그는 이미 정상/캐시 상태이므로 강제할 필요가 없다
         const isCatalogRetryable =
           retryCount > 0 &&
           useProductCatalogStore.getState().status === "error";
 
-        const [response, catalogById] = await Promise.all([
-          wishlistApi.getWishlist(),
+        const [rawProducts, catalogById] = await Promise.all([
+          fetchWishlistFromStore(),
           fetchCatalog({ force: isCatalogRetryable }),
         ]);
 
-        if (!response.success) {
-          throw new Error(
-            response.message || "위시리스트를 불러오지 못했습니다.",
-          );
-        }
-
-        // 언마운트되었거나 그 사이 재요청(retry)이 걸렸다면, 방금 끝난
-        // 이 응답으로 최신 상태를 덮어쓰지 않도록 확인
-        if (ignore) return;
-
-        // 응답 형태(response.data.products)에 맞춰 안전하게 추출
-        const rawProducts = response.data?.products || response.data || [];
+        if (!isCurrent() || rawProducts === null) return;
 
         const wishlistProducts = rawProducts.map((item) => {
           const id = item.id ?? item.productId;
@@ -107,73 +107,59 @@ function WishlistSection() {
         });
 
         setItems(wishlistProducts);
-
-        // 조회 성공 시 store에 id 저장
-        setLikedIds(wishlistProducts.map((item) => item.id));
       } catch (error) {
-        if (ignore) return;
-        console.error("위시리스트 조회 실패:", error);
+        if (!isCurrent()) return;
         setErrorMessage(error.message || "위시리스트를 불러오지 못했습니다.");
       } finally {
-        if (!ignore) {
+        if (isCurrent()) {
+          setLoadedUser(user);
           setIsLoading(false);
         }
       }
     }
     fetchWishlist();
-
     return () => {
       ignore = true;
     };
-  }, [setLikedIds, fetchCatalog, retryCount]);
-  // handleConfirmDeleteAll(): 전체 삭제
-  async function handleConfirmDeleteAll() {
-    if (isDeleting) return;
+  }, [user, fetchWishlistFromStore, fetchCatalog, retryCount]);
 
-    setIsDeleting(true);
+  async function handleConfirmDeleteAll() {
+    if (useWishlistStore.getState().isWishlistMutating) return;
+
+    const isSessionChanged = createAuthSessionGuard();
 
     try {
-      // 서버 삭제 요청
-      const response = await wishlistApi.clearWishlist();
+      const result = await deleteAllWishlist();
 
-      if (!response.success) {
-        throw new Error(response.message || "전체 삭제에 실패했습니다.");
-      }
+      if (!result || isSessionChanged()) return;
 
       setItems([]);
-      setLikedIds([]); // 로컬 상태 변경
       setVisiblecount(INITIAL_PAGE_SIZE);
       setIsDeleteModalOpen(false);
-
       showSuccessToast("위시리스트가 모두 삭제되었습니다.");
     } catch (error) {
-      console.error("위시리스트 전체 삭제 실패:", error);
+      if (isSessionChanged()) return;
       showFailToast(error.message || "위시리스트 전체 삭제에 실패했습니다.");
-    } finally {
-      setIsDeleting(false);
     }
   }
 
-  // handleLoadMore(): '+' 버튼 클릭 시 다음 6개 보이기
   function handleLoadMore() {
     setVisiblecount((previousCount) => previousCount + MORE_PAGE_SIZE);
   }
 
-  // handleWishlistRemove(): 위시 리스트를 화면 목록에서 제거
   function handleWishlistRemove(productId) {
     setItems((previousItems) =>
       previousItems.filter((item) => item.id !== productId),
     );
   }
 
-  // handleAddToCart(): 장바구니 추가
   async function handleAddToCart(productId) {
-    const product = items.find((item) => item.id === productId);
-
-    if (!product) return;
+    const product = currentItems.find((item) => item.id === productId);
+    if (!product) return false;
+    const isSessionChanged = createAuthSessionGuard();
 
     try {
-      await addToCart(
+      const result = await addToCart(
         {
           productId: product.id,
           name: product.name,
@@ -183,11 +169,14 @@ function WishlistSection() {
         },
         1,
       );
-
+      if (!result || isSessionChanged()) return false;
       showSuccessToast("장바구니에 담았습니다.");
+      return true;
     } catch (error) {
-      console.error("장바구니 담기 실패:", error);
+      if (isSessionChanged()) return false;
       showFailToast(error.message || "장바구니에 담지 못했습니다.");
+
+      return false;
     }
   }
 
@@ -196,7 +185,7 @@ function WishlistSection() {
       <WishlistHeader>
         <WishlistTitle>Wish List</WishlistTitle>
 
-        {!isLoading && !errorMessage && hasItems && (
+        {!isWishlistLoading && !currentError && hasItems && (
           <DeleteAllButton
             type="button"
             disabled={isDeleting}
@@ -208,16 +197,14 @@ function WishlistSection() {
         )}
       </WishlistHeader>
 
-      {/* 위시 카드 영역 */}
-      {/* 로딩 상태일 때 로딩 문구를 보여주고, 로딩이 완료되고 리스트에 담긴 상품이 있으면 보여준다. */}
-      {isLoading ? (
+      {isWishlistLoading ? (
         <EmptyState role="status" aria-live="polite">
           <Loading />
           <EmptyText>위시리스트를 불러오는 중입니다...</EmptyText>
         </EmptyState>
-      ) : errorMessage ? (
+      ) : currentError ? (
         <EmptyState>
-          <EmptyText role="alert">{errorMessage}</EmptyText>
+          <EmptyText role="alert">{currentError}</EmptyText>
 
           <ExploreButton
             as="button"
@@ -244,7 +231,6 @@ function WishlistSection() {
             ))}
           </WishlistList>
 
-          {/* 하단 더보기(+) */}
           {hasMore && (
             <MoreButtonWrapper>
               <MoreButton
@@ -289,6 +275,7 @@ function WishlistSection() {
           description="위시리스트의 모든 상품을 삭제하시겠습니까?"
           confirmText="Delete"
           confirmTitle="전체 삭제"
+          confirmDisabled={isDeleting}
           onClose={() => setIsDeleteModalOpen(false)}
           onConfirm={handleConfirmDeleteAll}
         />
