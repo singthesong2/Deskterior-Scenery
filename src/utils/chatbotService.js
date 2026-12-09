@@ -261,7 +261,6 @@ export function getChatbotResult(question, context = null) {
   );
 }
 
-// 기존 문자열 반환 API도 유지
 export function getChatbotReply(question) {
   return getChatbotResult(question).answer;
 }

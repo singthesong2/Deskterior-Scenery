@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { IconRobot, IconSend, IconRefresh } from "@tabler/icons-react";
 import Modal from "../components/common/Modal";
+import ChatbotProductList from "../components/chatbot/ChatbotProductList";
 import usePageLoading from "../hook/usePageLoading";
 import useChatbot from "../hook/useChatbot";
 import { chatbotData } from "../data/chatbotData";
@@ -15,6 +16,7 @@ function ChatbotPage() {
     input,
     setInput,
     inputError,
+    isSearching,
     messageListRef,
     sendMessage,
     closeInputError,
@@ -75,6 +77,11 @@ function ChatbotPage() {
                   </S.MessageName>
 
                   <S.MessageBubble>{message.content}</S.MessageBubble>
+
+                  {message.role === "assistant" &&
+                    message.products?.length > 0 && (
+                      <ChatbotProductList products={message.products} />
+                    )}
                 </S.MessageContent>
               </S.MessageRow>
             ))}
@@ -85,6 +92,7 @@ function ChatbotPage() {
               <S.QuickReplyButton
                 key={item.id}
                 type="button"
+                disabled={isSearching || Boolean(inputError)}
                 onClick={() => sendMessage(item.label)}
               >
                 {item.label}
@@ -114,7 +122,7 @@ function ChatbotPage() {
             <S.SendArea>
               <S.SendButton
                 type="submit"
-                disabled={!input.trim() || Boolean(inputError)}
+                disabled={!input.trim() || Boolean(inputError) || isSearching}
                 aria-label="메시지 전송"
               >
                 <IconSend size={20} aria-hidden="true" />
