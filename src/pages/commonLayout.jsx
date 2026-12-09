@@ -4,10 +4,12 @@ import Footer from "../components/layout/Footer";
 import ScrollTopButton from "../components/common/ScrollTopButton";
 
 // 로그인/회원가입 페이지에서는 플로팅 버튼을 숨김
-const HIDE_SCROLL_TOP_PATHS = ["/login", "/signup"];
+const HIDE_SCROLL_TOP_PATHS = ["/login", "/signup", "/chatbot"];
 
 function CommonLayout() {
   const { pathname } = useLocation();
+  const isChatbotPage =
+    pathname.replace(/\/+$/, "").toLowerCase() === "/chatbot";
   const hideScrollTop = HIDE_SCROLL_TOP_PATHS.includes(pathname);
 
   return (
@@ -16,7 +18,7 @@ function CommonLayout() {
       <main>
         <Outlet />
       </main>
-      <Footer />
+      {!isChatbotPage && <Footer />}
       {!hideScrollTop && <ScrollTopButton />}
     </>
   );
