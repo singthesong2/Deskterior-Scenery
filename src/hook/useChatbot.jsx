@@ -6,6 +6,7 @@ import {
   parseProductQuestion,
 } from "../utils/chatbotProductService";
 import useProductCatalogStore from "../store/productCatalogStore";
+import useChatAutoScroll from "./useChatAutoScroll";
 
 const initialMessages = [
   {
@@ -20,15 +21,34 @@ function useChatbot() {
   const [input, setInput] = useState("");
   const [inputError, setInputError] = useState(null);
   const [isSearching, setIsSearching] = useState(false);
-  const messageListRef = useRef(null);
+  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
+  const { messageListRef, handleMessageScroll, followLatest } =
+    useChatAutoScroll(messages);
   const contextRef = useRef(null);
   const activeSearchRef = useRef(null);
+  const inputRef = useRef(null);
+  const resetButtonRef = useRef(null);
+  const dialogRef = useRef(null);
+  const previousModalRef = useRef(null);
+  const modalType = inputError ? "input" : isResetConfirmOpen ? "reset" : null;
 
   useLayoutEffect(() => {
-    const list = messageListRef.current;
+    if (modalType) {
+      const firstButton = dialogRef.current?.querySelector(
+        "button:not(:disabled)",
+      );
 
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages]);
+      (firstButton ?? dialogRef.current)?.focus({
+        preventScroll: true,
+      });
+    } else if (previousModalRef.current) {
+      const target =
+        previousModalRef.current === "input" ? inputRef : resetButtonRef;
+
+      target.current?.focus({ preventScroll: true });
+    }
+    previousModalRef.current = modalType;
+  }, [modalType]);
 
   useEffect(() => {
     return () => {
@@ -40,6 +60,7 @@ function useChatbot() {
     const request = {};
     activeSearchRef.current = request;
     contextRef.current = null;
+
     setIsSearching(true);
     setInput("");
     setMessages((previous) => [
@@ -91,7 +112,7 @@ function useChatbot() {
   };
 
   const sendMessage = (value) => {
-    if (inputError || activeSearchRef.current) return;
+    if (inputError || isResetConfirmOpen || activeSearchRef.current) return;
 
     const error = validateChatMessage(value);
 
@@ -100,6 +121,8 @@ function useChatbot() {
       setInputError(error);
       return;
     }
+
+    followLatest();
 
     const content = value.trim();
     const productQuery = parseProductQuestion(content);
@@ -131,7 +154,6 @@ function useChatbot() {
         content: answer,
       },
     ]);
-
     setInput("");
   };
 
@@ -140,12 +162,64 @@ function useChatbot() {
     setInput("");
     setInputError(null);
   };
+  const openResetConfirm = () => {
+    if (inputError || isResetConfirmOpen) return;
+    if (messages.length === 1 && !input) {
+      inputRef.current?.focus({ preventScroll: true });
+      return;
+    }
+
+    setIsResetConfirmOpen(true);
+  };
+
+  const closeResetConfirm = () => setIsResetConfirmOpen(false);
   const resetChat = () => {
     activeSearchRef.current = null;
     setIsSearching(false);
     contextRef.current = null;
+    followLatest();
     setMessages(initialMessages);
     clearInputError();
+    setIsResetConfirmOpen(false);
+  };
+
+  const handleDialogKeyDown = (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+
+      if (inputError) closeInputError();
+      else closeResetConfirm();
+
+      return;
+    }
+
+    if (event.key !== "Tab") return;
+
+    const buttons = dialogRef.current?.querySelectorAll(
+      "button:not(:disabled)",
+    );
+
+    if (!buttons?.length) {
+      event.preventDefault();
+      dialogRef.current?.focus();
+      return;
+    }
+
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    const active = document.activeElement;
+
+    if (!Array.from(buttons).includes(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    } else if (event.shiftKey && active === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
   };
 
   return {
@@ -154,11 +228,20 @@ function useChatbot() {
     setInput,
     inputError,
     isSearching,
+    isResetConfirmOpen,
+    modalType,
     messageListRef,
+    handleMessageScroll,
+    inputRef,
+    resetButtonRef,
+    dialogRef,
     sendMessage,
     closeInputError,
     clearInputError,
+    openResetConfirm,
+    closeResetConfirm,
     resetChat,
+    handleDialogKeyDown,
   };
 }
 
