@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { chatbotWelcome } from "../data/chatbotData";
-import { getChatbotReply, validateChatMessage } from "../utils/chatbotService";
+import { getChatbotResult, validateChatMessage } from "../utils/chatbotService";
 
 const initialMessages = [
   {
@@ -15,6 +15,7 @@ function useChatbot() {
   const [input, setInput] = useState("");
   const [inputError, setInputError] = useState(null);
   const messageListRef = useRef(null);
+  const contextRef = useRef(null);
 
   useLayoutEffect(() => {
     const list = messageListRef.current;
@@ -34,7 +35,8 @@ function useChatbot() {
     }
 
     const content = value.trim();
-    const answer = getChatbotReply(content);
+    const { answer, context } = getChatbotResult(content, contextRef.current);
+    contextRef.current = context;
 
     setMessages((previous) => [
       ...previous,
@@ -49,17 +51,17 @@ function useChatbot() {
         content: answer,
       },
     ]);
+
     setInput("");
   };
 
   const closeInputError = () => setInputError(null);
-
   const clearInputError = () => {
     setInput("");
     setInputError(null);
   };
-
   const resetChat = () => {
+    contextRef.current = null;
     setMessages(initialMessages);
     clearInputError();
   };
