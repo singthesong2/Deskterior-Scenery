@@ -23,6 +23,7 @@ const CategoryPage = lazy(() => import("./pages/Category/CategoryPage"));
 const ProductDetailPage = lazy(
   () => import("./pages/Product/ProductDetailPage"),
 );
+const ChatbotPage = lazy(() => import("./pages/ChatbotPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 
 function App() {
@@ -107,6 +108,7 @@ function App() {
                 ))}
                 <Route path="/products/:id" element={<ProductDetailPage />} />
                 <Route path="/cartpage" element={<CartPage />} />
+                <Route path="/chatbot" element={<ChatbotPage />} />
               </Route>
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
