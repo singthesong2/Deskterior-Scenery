@@ -28,8 +28,13 @@
   ],
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!api(?:/|$)).*)",
       "destination": "/index.html"
     }
-  ]
+  ],
+  "functions": {
+    "api/chatbot.js": {
+      "maxDuration": 20
+    }
+  }
 }
