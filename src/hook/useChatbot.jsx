@@ -7,6 +7,13 @@ import {
 } from "../utils/chatbotProductService";
 import useProductCatalogStore from "../store/productCatalogStore";
 import useChatAutoScroll from "./useChatAutoScroll";
+import { getAiFaqId, isChatbotAiEnabled } from "../api/chatbotAiApi";
+import {
+  CHATBOT_FALLBACK,
+  getAiFaqResult,
+  isClearlyOutOfScope,
+  shouldTryAi,
+} from "../utils/chatbotAiPolicy";
 
 const initialMessages = [
   {
@@ -37,21 +44,22 @@ function useChatbot() {
       const firstButton = dialogRef.current?.querySelector(
         "button:not(:disabled)",
       );
-
       (firstButton ?? dialogRef.current)?.focus({
         preventScroll: true,
       });
     } else if (previousModalRef.current) {
       const target =
         previousModalRef.current === "input" ? inputRef : resetButtonRef;
-
-      target.current?.focus({ preventScroll: true });
+      target.current?.focus({
+        preventScroll: true,
+      });
     }
     previousModalRef.current = modalType;
   }, [modalType]);
 
   useEffect(() => {
     return () => {
+      activeSearchRef.current?.controller?.abort();
       activeSearchRef.current = null;
     };
   }, []);
@@ -60,7 +68,6 @@ function useChatbot() {
     const request = {};
     activeSearchRef.current = request;
     contextRef.current = null;
-
     setIsSearching(true);
     setInput("");
     setMessages((previous) => [
@@ -84,7 +91,6 @@ function useChatbot() {
       const productsById = await useProductCatalogStore
         .getState()
         .fetchCatalog();
-
       if (useProductCatalogStore.getState().status !== "success")
         throw new Error("상품 목록 조회 실패");
 
@@ -104,7 +110,58 @@ function useChatbot() {
             products,
           },
         ]);
+        activeSearchRef.current = null;
+        setIsSearching(false);
+      }
+    }
+  };
 
+  const searchWithAi = async (content, localResult, previousContext) => {
+    const request = {
+      controller: new AbortController(),
+    };
+
+    activeSearchRef.current = request;
+    setIsSearching(true);
+    setInput("");
+    setMessages((previous) => [
+      ...previous,
+      {
+        id: previous.length,
+        role: "user",
+        content,
+      },
+      {
+        id: previous.length + 1,
+        role: "assistant",
+        content: "질문을 확인하고 있습니다...",
+      },
+    ]);
+
+    let result = localResult;
+
+    try {
+      const faqId = await getAiFaqId(
+        content,
+        previousContext,
+        request.controller.signal,
+      );
+      result = getAiFaqResult(faqId) ?? {
+        answer: CHATBOT_FALLBACK,
+        context: null,
+      };
+    } catch {
+      result = localResult;
+    } finally {
+      if (activeSearchRef.current === request) {
+        contextRef.current = result.context;
+        setMessages((previous) => [
+          ...previous.slice(0, -1),
+          {
+            ...previous[previous.length - 1],
+            content: result.answer,
+          },
+        ]);
         activeSearchRef.current = null;
         setIsSearching(false);
       }
@@ -123,24 +180,41 @@ function useChatbot() {
     }
 
     followLatest();
-
     const content = value.trim();
-    const productQuery = parseProductQuestion(content);
+    const outOfScope = isClearlyOutOfScope(content);
+    const productQuery = outOfScope ? null : parseProductQuestion(content);
 
     if (productQuery && !productQuery.error) {
       void searchProducts(content, productQuery);
       return;
     }
 
-    const { answer, context } = productQuery
+    const previousContext = contextRef.current;
+    const localResult = outOfScope
       ? {
-          answer: productQuery.error,
+          answer: CHATBOT_FALLBACK,
           context: null,
         }
-      : getChatbotResult(content, contextRef.current);
+      : productQuery
+        ? {
+            answer: productQuery.error,
+            context: null,
+          }
+        : getChatbotResult(content, previousContext);
 
+    if (
+      isChatbotAiEnabled &&
+      !outOfScope &&
+      !productQuery &&
+      shouldTryAi(content, localResult, previousContext)
+    ) {
+      void searchWithAi(content, localResult, previousContext);
+
+      return;
+    }
+
+    const { answer, context } = localResult;
     contextRef.current = context;
-
     setMessages((previous) => [
       ...previous,
       {
@@ -154,6 +228,7 @@ function useChatbot() {
         content: answer,
       },
     ]);
+
     setInput("");
   };
 
@@ -162,18 +237,22 @@ function useChatbot() {
     setInput("");
     setInputError(null);
   };
+
   const openResetConfirm = () => {
     if (inputError || isResetConfirmOpen) return;
     if (messages.length === 1 && !input) {
-      inputRef.current?.focus({ preventScroll: true });
+      inputRef.current?.focus({
+        preventScroll: true,
+      });
       return;
     }
-
     setIsResetConfirmOpen(true);
   };
 
   const closeResetConfirm = () => setIsResetConfirmOpen(false);
+
   const resetChat = () => {
+    activeSearchRef.current?.controller?.abort();
     activeSearchRef.current = null;
     setIsSearching(false);
     contextRef.current = null;
@@ -212,6 +291,7 @@ function useChatbot() {
 
     if (!Array.from(buttons).includes(active)) {
       event.preventDefault();
+
       (event.shiftKey ? last : first).focus();
     } else if (event.shiftKey && active === first) {
       event.preventDefault();
