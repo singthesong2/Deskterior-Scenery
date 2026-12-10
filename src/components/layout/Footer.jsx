@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import {
   FooterContainer,
   FooterInner,
@@ -26,10 +27,11 @@ function Footer() {
 
         <FooterSupport>
           <SupportTitle>SUPPORT</SupportTitle>
-
           <SupportText>FAQ</SupportText>
           <SupportText>Shipping</SupportText>
-          <SupportText>Contact</SupportText>
+          <SupportText as={Link} to="/chatbot" title="1:1 고객센터">
+            1:1 Chatbot
+          </SupportText>
         </FooterSupport>
       </FooterInner>
       <Copyright>© 2026 SCENERY</Copyright>
