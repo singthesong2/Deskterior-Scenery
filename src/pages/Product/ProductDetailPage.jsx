@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react";
-import { Global, css } from "@emotion/react";
-import { useLocation, useParams } from "react-router";
+import { Global } from "@emotion/react";
+import { Navigate, useLocation, useParams } from "react-router";
 import useAuthStore from "../../store/UseAuthStore";
 import ProductBreadcrumb from "../../components/product/ProductBreadcrumb";
 import ProductImageGallery from "../../components/product/ProductImageGallery";
@@ -13,6 +13,7 @@ import ReviewSection from "../../components/review/ReviewSection";
 import PaymentModal from "../../components/common/PaymentModal";
 import useLoadingStore from "../../store/UseLoadingStore";
 import useProductShare from "../../hook/useProductShare";
+import { isValidProductId } from "../../utils/productId";
 import {
   showSuccessToast,
   showFailToast,
@@ -27,9 +28,7 @@ import * as S from "../../styles/ProductDetail/ProductDetailPage.styles";
 
 const ProductDetailPage = () => {
   const user = useAuthStore((state) => state.user);
-
   const finishPageLoading = useLoadingStore((state) => state.finishPageLoading);
-
   const { id } = useParams();
   const { hash, pathname } = useLocation();
 
@@ -42,15 +41,12 @@ const ProductDetailPage = () => {
   const addToCart = useCartStore((s) => s.addToCart);
   const isCartMutating = useCartStore((s) => s.isCartMutating || s.isMerging);
   const [product, setProduct] = useState(null);
-  const [productError, setProductError] = useState(false);
-
+  const [productError, setProductError] = useState(null);
+  const [retryCount, setRetryCount] = useState(0);
   const handleShare = useProductShare({
     productId: product?.id,
     productName: product?.name,
   });
-
-  // ProductCard와 동일한 전역 스토어를 사용
-
   const isWished = useWishlistStore((state) => state.likedIds.has(product?.id));
   const toggleWish = useWishlistStore((state) => state.toggleLike);
   const isWishlistPending = useWishlistStore(
@@ -63,26 +59,33 @@ const ProductDetailPage = () => {
 
     const loadProduct = async () => {
       try {
+        if (!isValidProductId(id)) {
+          if (alive) setProductError({ id, type: "notFound" });
+          return;
+        }
+
         const data = await getProduct(id);
 
         if (!alive) return;
 
         setProduct(data);
-        setProductError(false);
-      } catch {
-        if (alive) setProductError(true);
+        setProductError(null);
+      } catch (error) {
+        if (alive) {
+          setProductError({
+            id,
+            type: error?.status === 404 ? "notFound" : "unavailable",
+          });
+        }
       } finally {
         if (alive) setLoadedProductForId(id);
       }
     };
-
     loadProduct();
-
     return () => {
       alive = false;
     };
-  }, [id]);
-
+  }, [id, retryCount]);
   const isCurrentProduct = product != null && String(product.id) === id;
   const { reviews, reviewsLoaded, reviewError, reloadReviews } =
     useProductReviews(id, user);
@@ -215,11 +218,27 @@ const ProductDetailPage = () => {
     return true;
   };
 
-  if (productError) {
+  const currentProductError =
+    productError?.id === id ? productError.type : null;
+  const handleRetryProduct = () => {
+    setProduct(null);
+    setProductError(null);
+    setLoadedProductForId(null);
+    setRetryCount((count) => count + 1);
+  };
+
+  if (!isValidProductId(id) || currentProductError === "notFound") {
+    return <Navigate to="/404" replace />;
+  }
+
+  if (currentProductError === "unavailable") {
     return (
       <S.Wrapper>
         <S.Page>
-          <p>상품을 불러올 수 없어요.</p>
+          <p>상품을 불러올 수 없어요. 잠시 후 다시 시도해 주세요.</p>
+          <S.RetryButton type="button" onClick={handleRetryProduct}>
+            다시 시도
+          </S.RetryButton>
         </S.Page>
       </S.Wrapper>
     );
@@ -235,21 +254,7 @@ const ProductDetailPage = () => {
 
   return (
     <>
-      {/* 이 페이지에 떠있는 모바일 CTA 바(81px)에 푸터 하단 콘텐츠가 가리지 않도록*/}
-      <Global
-        styles={css`
-          @media (width < 768px) {
-            /* footer[class]: footer(태그) + [class](속성) 선택자를 합쳐서
-               Footer.styles.jsx의 단일 클래스 선택자(.css-xxxx)보다
-               우선순위를 한 단계 높임 (!important 없이 이김) */
-            footer[class] {
-              padding-bottom: calc(
-                32px + 81px + env(safe-area-inset-bottom, 0px)
-              );
-            }
-          }
-        `}
-      />
+      <Global styles={S.productDetailFooterStyles} />
       <S.Wrapper>
         <S.Page>
           <S.TopGrid>
