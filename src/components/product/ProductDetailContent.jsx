@@ -22,6 +22,7 @@ const ProductDetailContent = ({ sections = [] }) => {
                     radius={8}
                     label="이미지를 불러올 수 없습니다"
                     big
+                    showMessage
                   />
                 }
               />

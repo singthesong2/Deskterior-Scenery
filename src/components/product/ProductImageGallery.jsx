@@ -18,21 +18,20 @@ const ProductImageGallery = ({
   if (!images?.length) return null;
 
   const safeCurrent = current < images.length ? current : 0;
-  // 3장 이하는 원래 고정 크기로, 4장 이상일 때만 남는 폭을 균등하게 나눠 채움
   const fillThumbs = images.length >= 4;
 
   return (
     <div>
-      {/* 큰 사진 (없거나 실패하면 SCENERY) */}
       <S.MainImageFrame>
         <SafeImage
           src={images[safeCurrent]}
           alt={alt}
           fallback={
             <SceneryBox
-              label="등록된 이미지가 없습니다"
+              label="이미지를 불러올 수 없습니다"
               aspectRatio="25 / 27"
               big
+              showMessage
             />
           }
           style={S.mainImage}
@@ -51,7 +50,6 @@ const ProductImageGallery = ({
         )}
       </S.MainImageFrame>
 
-      {/* 큰 사진 밑 작은 사진들 */}
       <S.ThumbRow $fill={fillThumbs}>
         {images.map((src, i) => {
           const selected = i === safeCurrent;
