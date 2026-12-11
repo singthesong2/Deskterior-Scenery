@@ -1,4 +1,16 @@
+import { css } from "@emotion/react";
 import styled from "@emotion/styled";
+
+// 기존 ProductDetailPage.jsx에 있던 Footer 스타일만 이동
+export const productDetailFooterStyles = css`
+  @media (width < 768px) {
+    /* Footer 스타일보다 우선순위를 높여
+       모바일 CTA 바에 가리지 않도록 하단 여백 확보 */
+    footer[class] {
+      padding-bottom: calc(32px + 81px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+`;
 
 export const Wrapper = styled.div({
   overflowX: "clip",
@@ -16,13 +28,15 @@ export const Page = styled.div(({ theme }) => ({
 
   [theme.media.mobile]: {
     padding: `${theme.spacing["2xl"]} ${theme.spacing.md}`,
-    // MobileCtaBar가 스크롤 중엔 화면 하단에 붙어(sticky) 콘텐츠 위에
-    // 겹쳐 보이므로, 마지막 콘텐츠가 가리지 않게 여유 공간 확보
     paddingBottom: `calc(${theme.spacing["2xl"]} + 81px + env(safe-area-inset-bottom, 0px))`,
   },
 }));
 
-// 브레드크럼(crumb)이 갤러리(이미지) 칼럼과 같은 폭을 공유하도록 그리드로 구성 —
+export const RetryButton = styled.button({
+  marginTop: "16px",
+  textDecoration: "underline",
+});
+
 export const TopGrid = styled.div(({ theme }) => ({
   display: "grid",
   gridTemplateColumns: "minmax(0, 31.25rem) 21.75rem",

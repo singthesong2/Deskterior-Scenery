@@ -1,19 +1,19 @@
+import { z } from "zod";
+
+const productIdSchema = z.union([
+  z.number().int().positive(),
+  z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .refine((value) => Number.isSafeInteger(Number(value))),
+]);
+
 export const isValidProductId = (value) => {
-  if (typeof value === "number") {
-    return Number.isSafeInteger(value) && value > 0;
-  }
-
-  if (typeof value !== "string") return false;
-
-  const parsed = Number(value);
-
-  return Number.isSafeInteger(parsed) && parsed > 0 && String(parsed) === value;
+  return productIdSchema.safeParse(value).success;
 };
 
 export const getProductIdSegment = (value) => {
-  if (!isValidProductId(value)) {
-    throw new Error("상품 ID가 올바르지 않습니다.");
-  }
+  if (!isValidProductId(value)) throw new Error("상품 ID가 올바르지 않습니다.");
 
   return String(value);
 };
@@ -30,6 +30,5 @@ export const getResourceIdSegment = (value, label) => {
   ) {
     return value;
   }
-
   throw new Error(`${label} ID가 올바르지 않습니다.`);
 };

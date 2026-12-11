@@ -30,7 +30,7 @@ function Footer() {
           <SupportText>FAQ</SupportText>
           <SupportText>Shipping</SupportText>
           <SupportText as={Link} to="/chatbot" title="1:1 고객센터">
-            1:1 Chatbot
+            1:1 Assistant
           </SupportText>
         </FooterSupport>
       </FooterInner>
