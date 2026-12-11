@@ -2,11 +2,12 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import products from "../src/data/products.js";
+import PRODUCT_NAME_KO from "../src/data/productNamesKo.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const dist = path.join(root, "dist");
 const defaultDescription =
-  "SCENERY - 조명, 수납, 디지털/전자기기, 데스크 액세서리, 문구 등 책상 위 공간을 꾸미는 데스크테리어 소품 전문 쇼핑몰";
+  "SCENERY - 책상 위 공간을 꾸미는 데스크테리어 소품 전문 쇼핑몰";
 const deploymentHost =
   process.env.OG_SITE_URL ||
   (process.env.VERCEL_ENV === "production" &&
@@ -15,7 +16,6 @@ const deploymentHost =
     : process.env.VERCEL_URL
       ? `https://${process.env.VERCEL_URL}`
       : "http://localhost:4173");
-
 const origin = new URL(deploymentHost).origin;
 
 if (process.env.VERCEL && new URL(origin).hostname === "localhost") {
@@ -57,7 +57,7 @@ const getImageUrl = (value, fallback) => {
 
 const makePage = (
   shell,
-  { title, description, image, url, type = "website" },
+  { title, ogTitle = title, description, image, url, type = "website" },
 ) => {
   const e = escapeHtml;
   const meta = [
@@ -66,12 +66,12 @@ const makePage = (
     `<meta property="og:locale" content="ko_KR" />`,
     `<meta property="og:site_name" content="SCENERY" />`,
     `<meta property="og:type" content="${e(type)}" />`,
-    `<meta property="og:title" content="${e(title)}" />`,
+    `<meta property="og:title" content="${e(ogTitle)}" />`,
     `<meta property="og:description" content="${e(description)}" />`,
     `<meta property="og:image" content="${e(image)}" />`,
     `<meta property="og:url" content="${e(url)}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
-    `<meta name="twitter:title" content="${e(title)}" />`,
+    `<meta name="twitter:title" content="${e(ogTitle)}" />`,
     `<meta name="twitter:description" content="${e(description)}" />`,
     `<meta name="twitter:image" content="${e(image)}" />`,
   ].join("\n    ");
@@ -94,9 +94,7 @@ await copyFile(
   path.join(root, "src/assets/Hero.png"),
   path.join(ogDir, "scenery-home.png"),
 );
-
 const homeImage = new URL("/og/scenery-home.png", origin).href;
-
 await writeFile(
   path.join(dist, "index.html"),
   makePage(shell, {
@@ -119,12 +117,12 @@ for (const product of products) {
   seenIds.add(id);
 
   const destination = path.join(dist, "products", String(id));
-
   await mkdir(destination, { recursive: true });
   await writeFile(
     path.join(destination, "index.html"),
     makePage(shell, {
       title: `${product.name} | SCENERY`,
+      ogTitle: PRODUCT_NAME_KO[id] ?? product.name,
       description: product.description || defaultDescription,
       image: getImageUrl(product.imageUrl, homeImage),
       url: new URL(`/products/${id}`, origin).href,
