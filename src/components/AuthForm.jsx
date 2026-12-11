@@ -608,7 +608,7 @@ function AuthForm({ mode, onSubmit }) {
           onAnimationEnd={() => setShakingButton(false)}
         >
           {isSubmitting
-            ? "처리 중..."
+            ? "Connecting..."
             : mode === "signup"
               ? "Sign Up"
               : "Log in"}

@@ -12,7 +12,7 @@ if (!document.querySelector('meta[name="description"]')) {
   const metaDescription = document.createElement("meta");
   metaDescription.name = "description";
   metaDescription.content =
-    "SCENERY - 조명, 수납, 디지털/전자기기, 데스크 액세서리, 문구 등 책상 위 공간을 꾸미는 데스크테리어 소품 전문 쇼핑몰";
+    "SCENERY - 책상 위 공간을 꾸미는 데스크테리어 소품 전문 쇼핑몰";
   document.head.appendChild(metaDescription);
 }
 initializeAuthSessionHandler();
