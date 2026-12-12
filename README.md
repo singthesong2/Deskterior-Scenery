@@ -316,7 +316,8 @@ Deskterior-Scenery/
 │   │   │   ├── CartItem.jsx               # 장바구니 개별 상품
 │   │   │   ├── CartSummary.jsx            # 결제 금액 및 배송비 요약
 │   │   │   ├── EmptyCart.jsx              # 빈 장바구니 안내
-│   │   │   └── RecommendItems.jsx         # 추천 상품 표시
+│   │   │   ├── RecommendItems.jsx         # 추천 상품 표시
+│   │   │   └── GuestDataReset.jsx         # 비회원 찜·장바구니 초기화 버튼 및 확인 모달
 │   │   │
 │   │   ├── chatbot/
 │   │   │   └── ChatbotProductList.jsx     # 챗봇 추천 상품 카드
