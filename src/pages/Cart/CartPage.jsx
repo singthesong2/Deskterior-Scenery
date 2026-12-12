@@ -12,6 +12,7 @@ import EmptyCart from "../../components/cart/EmptyCart";
 import Modal from "../../components/common/Modal";
 import PaymentModal from "../../components/common/PaymentModal";
 import RecommendItems from "../../components/cart/RecommendItems";
+import GuestDataReset from "../../components/cart/GuestDataReset";
 import useLoadingStore from "../../store/UseLoadingStore";
 import { ContinueButton } from "../../styles/CartStyles/EmptyCart.styles";
 import {
@@ -59,8 +60,6 @@ const CartPage = () => {
   const [isPaying, setIsPaying] = useState(false);
   const paymentPendingRef = useRef(false);
   const hasCartFetchError = Boolean(user && cartFetchError);
-
-  // 장바구니 조회 완료 여부
   const cartLoaded =
     authStatus === "unauthenticated" ||
     (authStatus === "authenticated" &&
@@ -75,7 +74,6 @@ const CartPage = () => {
     fetchCart();
   }, [authStatus, user, fetchCart]);
 
-  // 상품 정보 및 재고 조회
   const { productInfoMap, productInfoReady, retryProductInfo } =
     useCartProductInfo(cartItems, cartLoaded && !hasCartFetchError, user);
   const getStockStatus = (item) =>
@@ -94,7 +92,6 @@ const CartPage = () => {
     finishPageLoading,
   ]);
 
-  // 재고가 확인된 구매 가능 상품만 선택 대상에 포함
   const availableItems = cartItems.filter(
     (item) => getStockStatus(item) === "available",
   );
@@ -121,7 +118,6 @@ const CartPage = () => {
     isPaying ||
     isCartMutating;
 
-  // 결제 모달을 열었을 때의 상품 정보와 비교하기 위한 값
   const paymentKey = JSON.stringify(
     cartItems
       .filter((item) => checkedItems.includes(item.cartItemId))
@@ -141,20 +137,16 @@ const CartPage = () => {
 
   const handleToggleAllCheck = () => {
     if (availableItems.length === 0) return;
-
     if (isAllChecked) {
-      // 모두 해제
       setAllSelected(
         false,
         availableItems.map((item) => item.cartItemId),
       );
     } else {
-      // 모두 선택
       setAllSelected(true);
     }
   };
 
-  // 삭제 로직
   const handleDelete = async (id) => {
     const isSessionChanged = createAuthSessionGuard();
 
@@ -252,32 +244,26 @@ const CartPage = () => {
     }
   };
 
-  // 결제 모달 열기
   const handleCheckout = () => {
     if (paymentPendingRef.current || useCartStore.getState().isCartMutating) {
       return;
     }
-
     if (!user) {
       showFailToast("로그인이 필요한 서비스입니다.");
       return;
     }
-
     if (!cartLoaded || hasCartFetchError) {
       showFailToast("장바구니를 다시 확인해주세요.");
       return;
     }
-
     if (!productInfoReady) {
       showFailToast("상품 정보를 확인 중입니다.");
       return;
     }
-
     if (isAllSoldOut) {
       showFailToast("품절된 상품은 결제할 수 없습니다.");
       return;
     }
-
     if (checkedItems.length === 0) {
       showFailToast("결제할 상품을 선택해주세요.");
       return;
@@ -289,7 +275,6 @@ const CartPage = () => {
     });
   };
 
-  // 결제 확인
   const confirmPayment = async () => {
     if (
       !paymentSelection ||
@@ -298,18 +283,15 @@ const CartPage = () => {
     ) {
       return;
     }
-
     if (paymentSelection.isSessionChanged()) {
       setPaymentSelection(null);
       return;
     }
-
     if (!user || isCheckoutDisabled || paymentSelection.key !== paymentKey) {
       setPaymentSelection(null);
       showFailToast("상품 정보가 변경되었습니다. 다시 확인해주세요.");
       return;
     }
-
     const isSessionChanged = createAuthSessionGuard();
     paymentPendingRef.current = true;
     setIsPaying(true);
@@ -348,6 +330,8 @@ const CartPage = () => {
 
           <PageTitle>Cart</PageTitle>
         </TitleWrapper>
+
+        <GuestDataReset />
 
         {cartLoaded && !hasCartFetchError && cartItems.length > 0 && (
           <ActionBar>
@@ -397,7 +381,6 @@ const CartPage = () => {
             <ItemListSection>
               {cartItems.map((item, index) => {
                 const stockStatus = getStockStatus(item);
-
                 const productInfo = productInfoMap[item.productId];
 
                 return (

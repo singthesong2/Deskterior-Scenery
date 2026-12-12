@@ -133,6 +133,12 @@ export const MessageContent = styled.div(({ theme }) => ({
   gap: theme.spacing["2xs"],
   minWidth: 0,
   maxWidth: "78%",
+
+  "@media (max-width: 600px)": {
+    "[data-role='assistant'] &": {
+      maxWidth: `calc(100% - 38px - ${theme.spacing.xs})`,
+    },
+  },
 }));
 
 export const MessageName = styled.span(({ theme }) => ({
@@ -147,9 +153,14 @@ export const MessageBubble = styled.p(({ theme }) => ({
   border: `1px solid ${theme.colors.subtle}`,
   borderRadius: theme.radius.lg,
   whiteSpace: "pre-wrap",
+  textWrap: "pretty",
   overflowWrap: "anywhere",
   fontSize: theme.fontSize.sm,
   lineHeight: 1.6,
+
+  "@media (max-width: 600px)": {
+    wordBreak: "keep-all",
+  },
 
   "[data-role='user'] &": {
     backgroundColor: theme.colors.textMain,
@@ -163,6 +174,15 @@ export const QuickReplies = styled.div(({ theme }) => ({
   flexWrap: "wrap",
   gap: theme.spacing.xs,
   marginTop: theme.spacing.md,
+
+  "@media (max-width: 600px)": {
+    display: "grid",
+    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+
+    "& > button:last-of-type:nth-of-type(odd)": {
+      gridColumn: "1 / -1",
+    },
+  },
 }));
 
 export const QuickReplyButton = styled.button(({ theme }) => ({

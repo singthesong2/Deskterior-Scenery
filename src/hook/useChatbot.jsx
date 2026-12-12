@@ -96,10 +96,10 @@ function useChatbot() {
 
       products = findChatbotProducts(productsById, query);
       answer = products.length
-        ? "요청하신 조건에 맞는 상품입니다. 낮은 가격순으로 최대 3개를 보여드립니다."
-        : "현재 조회한 목록에서 조건에 맞는 구매 가능한 상품을 찾지 못했습니다. 상품명이나 가격 조건을 바꿔 주세요.";
+        ? "요청하신 조건에 맞는 상품입니다. \n낮은 가격순으로 최대 3개를 보여드립니다."
+        : "현재 조회한 목록에서 조건에 맞는 구매 가능한 상품을 찾지 못했습니다. \n상품명이나 가격 조건을 바꿔 주세요.";
     } catch {
-      answer = "상품 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.";
+      answer = "상품 정보를 불러오지 못했습니다. \n잠시 후 다시 시도해 주세요.";
     } finally {
       if (activeSearchRef.current === request) {
         setMessages((previous) => [
